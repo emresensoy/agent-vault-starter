@@ -83,6 +83,24 @@ mod guest {
             logging::info("forget: customer record deleted")?;
             reply(json!({ "deleted": deleted, "custom": { "vault_op": "forget" } }))
         }
+
+        fn stats(_req: GenericInput) -> Result<Vec<u8>, String> {
+            let tenant = tenant_context::tenant_did();
+            logic::tenant_only(tenant_context::calling_user_did().as_deref(), tenant_context::is_delegated(), &tenant)
+                .map_err(|e| e.to_string())?;
+            let map = vault_map();
+            let mut start = logic::RECORD_KEYS_START.to_vec();
+            let mut records: u64 = 0;
+            loop {
+                let slice = kv_store::scan(&map, &start, logic::RECORD_KEYS_END, logic::SCAN_SLICE)?;
+                records += slice.len() as u64;
+                match slice.last() {
+                    Some((key, _)) if slice.len() as u32 == logic::SCAN_SLICE => start = logic::key_after(key),
+                    _ => break,
+                }
+            }
+            reply(json!({ "records": records, "custom": { "vault_op": "stats", "records": records.to_string() } }))
+        }
     }
 
     export!(Component);

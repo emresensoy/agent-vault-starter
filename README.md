@@ -12,6 +12,7 @@ gets booleans back. It never sees a value.
 | `store` | The customer, for themselves | Validates the record and saves it to `z:<tid>:vault` under the customer's DID |
 | `check` | The customer, or an agent they granted | Answers the rules asked with `true` / `false` |
 | `forget` | The customer, for themselves | Deletes the customer's record |
+| `stats` | The tenant that owns the vault, for itself | Counts the sealed records (`{"records": n}`); never returns a record, a value or a key |
 
 `examples/customer.json` is a fictional customer; `examples/rules.json` is a `check` input.
 

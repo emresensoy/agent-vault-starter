@@ -27,4 +27,6 @@ interface contracts {
   check:  func(req: generic-input) -> result<list<u8>, string>;
   // The customer deletes their own record. Refused on a delegated call.
   forget: func(req: generic-input) -> result<list<u8>, string>;
+  // The tenant's own aggregate counts. Never returns a record, a value or a key.
+  stats:  func(req: generic-input) -> result<list<u8>, string>;
 }

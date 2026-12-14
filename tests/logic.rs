@@ -165,3 +165,21 @@ fn new_rules_validation() {
     assert!(parse_rules(br#"{"rules":{"max_debt_to_income_pct":101}}"#).is_err());
     assert!(parse_rules(br#"{"rules":{"max_debt_to_income_pct":100}}"#).is_ok());
 }
+
+#[test]
+fn stats_is_tenant_only() {
+    let tenant = [7u8; 20];
+    assert!(tenant_only(Some(&tenant), false, &tenant).is_ok());
+    assert_eq!(tenant_only(Some(&[8u8; 20]), false, &tenant), Err(VaultError::NotTenant));
+    assert_eq!(tenant_only(Some(&tenant), true, &tenant), Err(VaultError::NotTenant));
+    assert_eq!(tenant_only(None, false, &tenant), Err(VaultError::NoCallingUser));
+}
+
+#[test]
+fn record_key_range_covers_every_record() {
+    for did in [[0u8; 20], [0xffu8; 20], [0x5au8; 20]] {
+        let key = record_key(&did);
+        assert!(key.as_slice() >= RECORD_KEYS_START && key.as_slice() < RECORD_KEYS_END);
+        assert!(key_after(&key).as_slice() > key.as_slice());
+    }
+}

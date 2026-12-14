@@ -1,6 +1,6 @@
 [package]
 name = "agent-vault-starter"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 license = "Apache-2.0"
 description = "Starter T3N tenant contract: a private customer vault that agents can only ask yes/no questions of"

@@ -156,6 +156,7 @@ pub enum VaultError {
     InvalidRules(String),
     NoRecord,
     CorruptRecord,
+    NotTenant,
 }
 
 impl fmt::Display for VaultError {
@@ -168,6 +169,7 @@ impl fmt::Display for VaultError {
             Self::InvalidRules(e) => write!(f, "invalid rules: {e}"),
             Self::NoRecord => f.write_str("no record stored for this customer"),
             Self::CorruptRecord => f.write_str("stored record could not be read"),
+            Self::NotTenant => f.write_str("only the vault's own tenant may read its statistics"),
         }
     }
 }
@@ -187,6 +189,28 @@ pub fn self_only_key(calling_user: Option<&[u8]>, is_delegated: bool) -> Result<
 /// only ever reach the record of whoever granted it.
 pub fn subject_key(calling_user: Option<&[u8]>) -> Result<Vec<u8>, VaultError> {
     calling_user.map(record_key).ok_or(VaultError::NoCallingUser)
+}
+
+/// `stats`: only the tenant that owns the vault, on its own authority.
+pub fn tenant_only(calling_user: Option<&[u8]>, is_delegated: bool, tenant: &[u8]) -> Result<(), VaultError> {
+    let user = calling_user.ok_or(VaultError::NoCallingUser)?;
+    if is_delegated || user != tenant {
+        return Err(VaultError::NotTenant);
+    }
+    Ok(())
+}
+
+/// Record keys are lowercase hex, so `["0", "g")` spans every record.
+pub const RECORD_KEYS_START: &[u8] = b"0";
+pub const RECORD_KEYS_END: &[u8] = b"g";
+/// Keys per `kv_store::scan` slice while counting.
+pub const SCAN_SLICE: u32 = 100;
+
+/// The smallest key after `key`: where the next scan slice starts.
+pub fn key_after(key: &[u8]) -> Vec<u8> {
+    let mut next = key.to_vec();
+    next.push(0);
+    next
 }
 
 pub fn record_key(did: &[u8]) -> Vec<u8> {
