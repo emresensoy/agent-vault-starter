@@ -34,5 +34,8 @@
     "employer": "Example Ltd",
     "monthly_net_income_cents": 385000
   },
-  "tax_residency": "GB"
+  "tax_residency": "GB",
+  "liabilities": {
+    "monthly_debt_payments_cents": 95000
+  }
 }

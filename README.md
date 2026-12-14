@@ -28,8 +28,15 @@ gets booleans back. It never sees a value.
 | `min_monthly_income_cents` | `300000` | Monthly net income is at least this, in minor units |
 | `account_open_min_months` | `12` | The account has been open at least this many whole months |
 | `employed` | `true` | Employment status is `employed` or `self_employed` |
+| `tax_residency_in` | `["GB"]` | The tax residency country is in the list |
+| `id_valid_for_months` | `6` | The ID document is still valid at least this many whole months from today |
+| `kyc_verified_within_months` | `12` | KYC is `verified` and was done fewer than this many whole months ago (at least 1) |
+| `max_debt_to_income_pct` | `35` | Monthly debt payments are at most this percent (0–100) of monthly net income; no income never passes |
 
 The flag rules accept only `true`; leave a rule out to skip it.
+
+`liabilities.monthly_debt_payments_cents` is optional in the record; a record without it counts as no debt,
+so records stored before the field existed keep working.
 
 ## Build and test
 

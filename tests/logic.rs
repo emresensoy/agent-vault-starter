@@ -32,7 +32,7 @@ fn example_rules_all_pass_for_example_customer() {
 fn answers_never_contain_a_value() {
     let answers = evaluate(&customer(), &parse_rules(RULES).unwrap(), at(2026, 11, 17)).unwrap();
     let out = serde_json::to_string(&answers).unwrap();
-    for value in ["Alex", "1990", "GB82", "452300", "385000", "London", "alex@example.com", "Example Ltd"] {
+    for value in ["Alex", "1990", "GB82", "452300", "385000", "95000", "London", "alex@example.com", "Example Ltd"] {
         assert!(!out.contains(value), "{value} leaked into {out}");
     }
 }
@@ -105,4 +105,63 @@ fn rules_validation() {
     assert!(parse_rules(br#"{"rules":{"kyc_verified":false}}"#).is_err());
     assert!(parse_rules(br#"{"rules":{"residency_in":[]}}"#).is_err());
     assert!(parse_rules(br#"{"rules":{"credit_score":700}}"#).is_err());
+}
+
+#[test]
+fn record_without_liabilities_still_parses() {
+    // Records stored before `liabilities` existed must keep working.
+    let mut v: serde_json::Value = serde_json::from_slice(CUSTOMER).unwrap();
+    v.as_object_mut().unwrap().remove("liabilities");
+    let record = parse_record(&serde_json::to_vec(&v).unwrap()).expect("old record shape is valid");
+    assert_eq!(record.liabilities, None);
+    let answers = evaluate(&record, &ask(r#"{"max_debt_to_income_pct":0}"#), at(2026, 11, 17)).unwrap();
+    assert!(answers["max_debt_to_income_pct"], "no liabilities means no debt");
+}
+
+#[test]
+fn tax_residency() {
+    let answers = evaluate(&customer(), &ask(r#"{"tax_residency_in":["GB"]}"#), at(2026, 11, 17)).unwrap();
+    assert!(answers["tax_residency_in"]);
+    let answers = evaluate(&customer(), &ask(r#"{"tax_residency_in":["US","DE"]}"#), at(2026, 11, 17)).unwrap();
+    assert!(!answers["tax_residency_in"]);
+}
+
+#[test]
+fn id_valid_for_whole_months() {
+    // ID expires 2031-04-11.
+    let rules = ask(r#"{"id_valid_for_months":6}"#);
+    assert!(evaluate(&customer(), &rules, at(2030, 10, 11)).unwrap()["id_valid_for_months"]);
+    assert!(!evaluate(&customer(), &rules, at(2030, 10, 12)).unwrap()["id_valid_for_months"]);
+    // Already expired never passes, even for zero months.
+    assert!(!evaluate(&customer(), &ask(r#"{"id_valid_for_months":0}"#), at(2031, 4, 12)).unwrap()["id_valid_for_months"]);
+}
+
+#[test]
+fn kyc_freshness() {
+    // KYC verified 2025-01-20.
+    let rules = ask(r#"{"kyc_verified_within_months":12}"#);
+    assert!(evaluate(&customer(), &rules, at(2026, 1, 19)).unwrap()["kyc_verified_within_months"]);
+    assert!(!evaluate(&customer(), &rules, at(2026, 1, 20)).unwrap()["kyc_verified_within_months"]);
+    let mut record = customer();
+    record.kyc.status = KycStatus::Pending;
+    assert!(!evaluate(&record, &rules, at(2025, 2, 1)).unwrap()["kyc_verified_within_months"]);
+}
+
+#[test]
+fn debt_to_income() {
+    // 95,000 debt on 385,000 income is about 24.7%.
+    let at_ = at(2026, 11, 17);
+    assert!(evaluate(&customer(), &ask(r#"{"max_debt_to_income_pct":25}"#), at_).unwrap()["max_debt_to_income_pct"]);
+    assert!(!evaluate(&customer(), &ask(r#"{"max_debt_to_income_pct":24}"#), at_).unwrap()["max_debt_to_income_pct"]);
+    let mut record = customer();
+    record.employment.monthly_net_income_cents = 0;
+    assert!(!evaluate(&record, &ask(r#"{"max_debt_to_income_pct":100}"#), at_).unwrap()["max_debt_to_income_pct"]);
+}
+
+#[test]
+fn new_rules_validation() {
+    assert!(parse_rules(br#"{"rules":{"tax_residency_in":["gb"]}}"#).is_err());
+    assert!(parse_rules(br#"{"rules":{"kyc_verified_within_months":0}}"#).is_err());
+    assert!(parse_rules(br#"{"rules":{"max_debt_to_income_pct":101}}"#).is_err());
+    assert!(parse_rules(br#"{"rules":{"max_debt_to_income_pct":100}}"#).is_ok());
 }

@@ -25,6 +25,16 @@ pub struct CustomerRecord {
     pub account: Account,
     pub employment: Employment,
     pub tax_residency: String,
+    /// Optional so records stored before this field existed still parse.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub liabilities: Option<Liabilities>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Liabilities {
+    /// Loan, card and other fixed debt repayments per month, in minor units.
+    pub monthly_debt_payments_cents: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -125,6 +135,10 @@ pub struct Rules {
     pub min_monthly_income_cents: Option<u64>,
     pub account_open_min_months: Option<u32>,
     pub employed: Option<bool>,
+    pub tax_residency_in: Option<Vec<String>>,
+    pub id_valid_for_months: Option<u32>,
+    pub kyc_verified_within_months: Option<u32>,
+    pub max_debt_to_income_pct: Option<u32>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -233,12 +247,22 @@ pub fn parse_rules(bytes: &[u8]) -> Result<Rules, VaultError> {
             return Err(VaultError::InvalidRules(format!("{name} accepts only true; leave it out to skip it")));
         }
     }
-    for (name, list) in [("residency_in", &r.residency_in), ("nationality_in", &r.nationality_in)] {
+    for (name, list) in [
+        ("residency_in", &r.residency_in),
+        ("nationality_in", &r.nationality_in),
+        ("tax_residency_in", &r.tax_residency_in),
+    ] {
         if let Some(list) = list {
             if list.is_empty() || !list.iter().all(|c| is_country_code(c)) {
                 return Err(VaultError::InvalidRules(format!("{name} must be a non-empty list of two-letter country codes")));
             }
         }
+    }
+    if r.kyc_verified_within_months == Some(0) {
+        return Err(VaultError::InvalidRules("kyc_verified_within_months must be at least 1".to_string()));
+    }
+    if r.max_debt_to_income_pct.is_some_and(|p| p > 100) {
+        return Err(VaultError::InvalidRules("max_debt_to_income_pct must be between 0 and 100".to_string()));
     }
     if *r == Rules::default() {
         return Err(VaultError::InvalidRules("ask at least one rule".to_string()));
@@ -280,6 +304,29 @@ pub fn evaluate(r: &CustomerRecord, rules: &Rules, now_secs: u64) -> Result<BTre
         out.insert(
             "employed",
             matches!(r.employment.status, EmploymentStatus::Employed | EmploymentStatus::SelfEmployed),
+        );
+    }
+    if let Some(list) = &rules.tax_residency_in {
+        out.insert("tax_residency_in", list.iter().any(|c| *c == r.tax_residency));
+    }
+    if let Some(min) = rules.id_valid_for_months {
+        out.insert("id_valid_for_months", whole_months(today, date(&r.national_id.expires_on)?) >= i64::from(min));
+    }
+    if let Some(within) = rules.kyc_verified_within_months {
+        // Verified, and fewer than `within` whole months ago.
+        let fresh = match (r.kyc.status, &r.kyc.verified_on) {
+            (KycStatus::Verified, Some(on)) => whole_months(date(on)?, today) < i64::from(within),
+            _ => false,
+        };
+        out.insert("kyc_verified_within_months", fresh);
+    }
+    if let Some(pct) = rules.max_debt_to_income_pct {
+        // No liabilities recorded means no debt. No income never passes.
+        let debt = r.liabilities.as_ref().map_or(0, |l| l.monthly_debt_payments_cents);
+        let income = r.employment.monthly_net_income_cents;
+        out.insert(
+            "max_debt_to_income_pct",
+            income > 0 && u128::from(debt) * 100 <= u128::from(pct) * u128::from(income),
         );
     }
     Ok(out)
